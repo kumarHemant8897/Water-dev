@@ -1,20 +1,21 @@
 """Settings. Every change applies immediately and is saved automatically."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QTime, QTimer
-from PySide6.QtGui import QFont, QIcon, QPixmap
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QTime, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (QButtonGroup, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QLineEdit, QMessageBox,
                                QPlainTextEdit, QPushButton, QScrollArea, QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
 
 from core.reminder_manager import DEFAULT_MESSAGES
 from ui import theme
 from ui.controls import Card, Segmented, Slider, Toggle
-from utils.system_utils import VERSION, resource_path
+from ui.settings_extra import ExtraPages
+from utils.system_utils import RELEASES_URL, VERSION, resource_path
 
 STYLE = theme.BUTTONS + f"""
 #root {{ background: qlineargradient(x1:0,y1:0,x2:1,y2:1, stop:0 #fff3f8, stop:.55 #f6f1ff, stop:1 #ebf6ff); }}
 QScrollArea, #page {{ background: transparent; border: none; }}
-#nav QPushButton {{ text-align: left; border: 2px solid transparent; background: transparent; padding: 10px 16px; border-radius: 16px;
+#nav QPushButton {{ text-align: left; border: 2px solid transparent; background: transparent; padding: 8px 16px; border-radius: 16px;
     font: 600 14px "Segoe UI Variable Text","Segoe UI"; color: #75648a; }}
 #nav QPushButton:hover {{ background: rgba(255,255,255,150); }}
 #nav QPushButton:checked {{ background: white; color: #d64f82; }}
@@ -36,7 +37,7 @@ def illustration(name, size, dpr):
     return pm
 
 
-class SettingsWindow(QWidget):
+class SettingsWindow(ExtraPages, QWidget):
     def __init__(self, app):
         super().__init__(None)
         self.app, self.s = app, app.settings
@@ -47,9 +48,9 @@ class SettingsWindow(QWidget):
         self.setWindowIcon(QIcon(str(resource_path("assets", "icons", "mimi.ico"))))
         self.setStyleSheet(STYLE)
         self.setFocusPolicy(Qt.ClickFocus)
-        self.setMinimumSize(700, 480)
+        self.setMinimumSize(740, 560)
         area = self.screen().availableGeometry()
-        self.resize(min(860, area.width() - 40), min(640, area.height() - 60))
+        self.resize(min(900, area.width() - 40), min(680, area.height() - 60))
 
         root = QHBoxLayout(self)
         root.setContentsMargins(18, 18, 10, 14)
@@ -60,7 +61,7 @@ class SettingsWindow(QWidget):
         n.setContentsMargins(0, 0, 0, 0)
         n.setSpacing(4)
         pic = QLabel(alignment=Qt.AlignCenter)
-        pic.setPixmap(illustration("love.webp", 150, self.devicePixelRatioF()))
+        pic.setPixmap(illustration("love.webp", 116, self.devicePixelRatioF()))
         n.addWidget(pic)
         self.name_label = QLabel(alignment=Qt.AlignCenter)
         self.name_label.setFont(theme.font(18, QFont.Bold))
@@ -70,7 +71,8 @@ class SettingsWindow(QWidget):
         group = QButtonGroup(self)
         self.nav = []
         for i, (text, build) in enumerate((("🐱   General", self._general), ("💧   Reminders", self._reminders),
-                                           ("🐾   Animations", self._animations), ("🔔   Sound and quiet", self._sound),
+                                           ("⏰   Helpers", self._helpers), ("💌   Love notes", self._love),
+                                           ("🎀   Dress up", self._dress_up), ("🐾   Animations", self._animations), ("🔔   Sound and quiet", self._sound),
                                            ("⚙️   System", self._system))):
             b = QPushButton(text, checkable=True, cursor=Qt.PointingHandCursor)
             b.setFocusPolicy(Qt.TabFocus)
@@ -182,10 +184,14 @@ class SettingsWindow(QWidget):
         c.row("How often", self._segments("reminders.interval", [(30, "30"), (45, "45"), (60, "60"), (90, "90")], "Reminder interval in minutes"),
               "In minutes.")
         c.row("Reminder sound", self._toggle("sound.reminder_sound", "Reminder sound"))
+        c.row("Wait for a good moment", self._toggle("reminders.smart", "Wait for a good moment"),
+              "Hold reminders during full-screen videos and while you are away.")
         c.row("Try it", self._button("Show a reminder now", self.app.preview_reminder))
         lay.addWidget(c)
         c = Card("Messages")
         c.row("Use my nickname", self._toggle("reminders.personalized", "Personalised messages"), "Mix in messages that call you by your nickname.")
+        c.row("Language", self._segments("reminders.language", [("english", "English"), ("hinglish", "Hinglish"), ("both", "Both")], "Message language"),
+              "Paani pi lo! 💧")
         self.messages = QPlainTextEdit()
         self.messages.setAccessibleName("Reminder messages, one per line")
         self.messages.setMinimumHeight(190)
@@ -273,8 +279,10 @@ class SettingsWindow(QWidget):
         c.row("Tray icon", self._toggle("system.tray_icon", "Show tray icon"), "Without it, right-click the cat for the menu.")
         lay.addWidget(c)
         c = Card("Mimi")
+        c.row("New versions", self._button("Open the download page", lambda: QDesktopServices.openUrl(QUrl(RELEASES_URL))),
+              f"You have version {VERSION}. Mimi never goes online by herself.")
         c.row("Reset settings", self._button("Reset", self._reset), "Back to how she first arrived.")
-        c.row("Say goodbye for now", self._button("Exit Mimi", self.app.quit), "Reminders stop until you open her again.")
+        c.row("Say goodbye for now", self._button("Exit Mimi", lambda: self.app.quit("Exit in settings")), "Reminders stop until you open her again.")
         lay.addWidget(c)
 
     def _reset(self):
@@ -289,5 +297,6 @@ class SettingsWindow(QWidget):
         """Closing only hides this window; Mimi keeps living on the desktop."""
         if self._msg_timer.isActive():
             self._save_messages()
+        self.leave_extra_pages()
         self.s.save()
         e.accept()

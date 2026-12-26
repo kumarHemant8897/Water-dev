@@ -93,5 +93,25 @@
   "fps": 20,
   "frames": 56,
   "loop": false
+ },
+ "butterfly": {
+  "fps": 24,
+  "frames": 76,
+  "loop": false
+ },
+ "boxed": {
+  "fps": 20,
+  "frames": 72,
+  "loop": false
+ },
+ "scratching": {
+  "fps": 20,
+  "frames": 60,
+  "loop": false
+ },
+ "meditating": {
+  "fps": 12,
+  "frames": 96,
+  "loop": true
  }
 }

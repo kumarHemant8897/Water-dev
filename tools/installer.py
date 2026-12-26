@@ -14,7 +14,7 @@ import winreg
 import zipfile
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 TITLE = "Mimi"
 SILENT = "--silent" in sys.argv
 BOX = os.environ.get("MIMI_SETUP_SANDBOX")
@@ -77,6 +77,8 @@ def install():
     TARGET.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(Path(sys._MEIPASS) / "app.zip") as z:
         z.extractall(TARGET)
+    for gift in Path(sys.executable).parent.glob("*.mimigift"):  # surprises that came along with the installer
+        shutil.copy2(gift, TARGET / gift.name)
     shutil.copy2(sys.executable, TARGET / "Uninstall Mimi.exe")
     for f in folders():
         shortcut(f)
@@ -112,6 +114,8 @@ def uninstall():
             shutil.rmtree(data, ignore_errors=True)
     shutil.rmtree(TARGET / "_internal", ignore_errors=True)
     (TARGET / "Mimi.exe").unlink(missing_ok=True)
+    for gift in TARGET.glob("*.mimigift"):
+        gift.unlink()
     # This program cannot delete itself while running, so a hidden helper finishes a moment later.
     subprocess.Popen('cmd /c ping -n 4 127.0.0.1 >nul & del /q "Uninstall Mimi.exe" & cd .. & rmdir Mimi', cwd=str(TARGET),
                      env=clean_env(), creationflags=NO_WINDOW)

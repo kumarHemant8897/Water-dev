@@ -15,7 +15,9 @@
     "interval": 60,
     "personalized": true,
     "messages": [],
-    "during_sleep_mode": true
+    "during_sleep_mode": true,
+    "language": "english",
+    "smart": true
   },
   "animations": {
     "random_movement": true,
@@ -38,5 +40,18 @@
     "start_with_windows": true,
     "run_in_background": true,
     "tray_icon": true
+  },
+  "companions": {
+    "outfit": "none",
+    "festive": true,
+    "season": "auto",
+    "cushion": true,
+    "post": false,
+    "friend": false
+  },
+  "talk": {
+    "greetings": true,
+    "love_notes": true,
+    "photos": true
   }
 }

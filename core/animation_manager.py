@@ -16,8 +16,10 @@ IDLE, AMBIENT, ACTION, REMINDER, DRAG = 0, 10, 30, 50, 60
 class AnimationLibrary:
     """Decodes frames on demand at the size actually shown on screen."""
 
-    def __init__(self, cache_mb=48):
-        self.root = resource_path("assets", "cat")
+    def __init__(self, cache_mb=48, folder="cat"):
+        self.root = resource_path("assets", folder)
+        anchors = self.root / "anchors.json"  # where outfits go
+        self.anchors = json.loads(anchors.read_text()) if anchors.exists() else {}
         self.states = json.loads((self.root / "manifest.json").read_text())
         self.limit = cache_mb * 1024 * 1024
         self._cache: OrderedDict = OrderedDict()
@@ -62,7 +64,7 @@ class AnimationManager(QObject):
 
     FADE = 0.17
 
-    def __init__(self, library: AnimationLibrary, clock=time.perf_counter, parent=None):
+    def __init__(self, library: AnimationLibrary, clock=time.perf_counter, parent=None):  # one per cat
         super().__init__(parent)
         self.lib, self.clock = library, clock
         self.base = "idle"
@@ -73,6 +75,7 @@ class AnimationManager(QObject):
         self.reduced = False
         self._start = clock()
         self._loops = 1
+        self._rate = 1.0
         self._on_done = None
         self._running = False
         self._timer = QTimer(self)
@@ -80,7 +83,7 @@ class AnimationManager(QObject):
         self._timer.timeout.connect(self.tick)
 
     def _fps(self):
-        fps = self.lib.states[self.state]["fps"]
+        fps = self.lib.states[self.state]["fps"] * self._rate
         return fps * .6 if self.reduced and self.state in ("idle", "sleeping", "sleeping_loaf") else fps
 
     def info(self):
@@ -108,9 +111,10 @@ class AnimationManager(QObject):
         t = (self.clock() - self._start) / self.FADE
         return min(1.0, t)
 
-    def play(self, state, priority=ACTION, on_done=None, loops=1, flip=False) -> bool:
+    def play(self, state, priority=ACTION, on_done=None, loops=1, flip=False, rate=1.0) -> bool:
         if priority < self.priority:
             return False
+        self._rate = rate
         self._enter(state, priority, on_done, loops, flip)
         return True
 
@@ -125,6 +129,7 @@ class AnimationManager(QObject):
             self._to_base()
 
     def _to_base(self):
+        self._rate = 1.0
         self._enter(self.base, IDLE, None, 0, False)
 
     def _enter(self, state, priority, on_done, loops, flip):

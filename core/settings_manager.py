@@ -13,6 +13,8 @@ from utils.system_utils import data_dir, log, resource_path
 
 INTERVALS = (30, 45, 60, 90)
 _RANGES = {"general.cat_size": (110, 320), "general.opacity": (30, 100), "animations.frequency": (1, 3), "sound.volume": (0, 100)}
+_CHOICES = {"reminders.language": ("english", "hinglish", "both"), "companions.season": ("auto", "off", "snow", "petals", "leaves"),
+            "companions.outfit": ("none", "ribbon", "glasses", "flower_crown", "scarf", "headphones", "party_hat", "santa_hat", "crown")}
 _TEXT_MAX = {"general.cat_name": 24, "general.nickname": 24}
 
 
@@ -80,6 +82,8 @@ class SettingsManager(QObject):
             return [m.strip()[:160] for m in v if isinstance(m, str) and m.strip()][:60]
         if not isinstance(v, str):
             return d
+        if key in _CHOICES:
+            return v if v in _CHOICES[key] else d
         if key.startswith("quiet_hours."):
             return v if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v) else d
         v = " ".join(v.split())[:_TEXT_MAX[key]]

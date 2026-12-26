@@ -14,14 +14,15 @@ from utils.animation_utils import drop_path
 
 
 class SpeechBubble(QWidget):
-    drank = Signal()
+    drank = Signal()  # the main button, whatever it says
+    snoozed = Signal()
     closed = Signal(bool)  # True when it was a reminder that timed out or was dismissed
 
     M, TAIL = 12, 13  # shadow margin, tail length
 
     def __init__(self, on_top=True):
         super().__init__(None)
-        self.is_reminder = False
+        self.is_reminder = self.show_drop = False
         self.below = False
         self._tail_x = 0
         self._cat = None
@@ -36,13 +37,13 @@ class SpeechBubble(QWidget):
         self.label.setStyleSheet(f"color: {theme.INK};")
         self.button = QPushButton("I drank water!")
         self.button.setProperty("kind", "primary")
-        self.later = QPushButton("Later")
+        self.later = QPushButton("In 10 min")
         self.later.setProperty("kind", "quiet")
         for b in (self.button, self.later):
             b.setCursor(Qt.PointingHandCursor)
             b.setFocusPolicy(Qt.NoFocus)
         self.button.clicked.connect(self._drank)
-        self.later.clicked.connect(self.dismiss)
+        self.later.clicked.connect(self._snooze)
         row = QHBoxLayout()
         row.setSpacing(2)
         row.addStretch()
@@ -72,12 +73,14 @@ class SpeechBubble(QWidget):
         if visible:
             self.show()
 
-    def say(self, text, seconds, cat, reminder=False):
+    def say(self, text, seconds, cat, reminder=False, button="I drank water!", drop=True):
         if self.is_reminder and self.isVisible() and not self._closing and not reminder:
             return  # small talk never covers a reminder
         self._cat = cat
         self.is_reminder = reminder
         self.label.setText(text)
+        self.button.setText(button)
+        self.show_drop = reminder and drop
         self.button.setVisible(reminder)
         self.later.setVisible(reminder)
         fm = self.label.fontMetrics()
@@ -86,7 +89,7 @@ class SpeechBubble(QWidget):
         self._closing = False
         self._fade.stop()
         self._t0 = time.perf_counter()
-        self._drip.start() if reminder else self._drip.stop()
+        self._drip.start() if self.show_drop else self._drip.stop()
         self.setWindowOpacity(0)
         self.show()
         self._fade.setDuration(180)
@@ -97,7 +100,7 @@ class SpeechBubble(QWidget):
 
     def _layout_for(self, below):
         m, side = self.M, 20
-        drop = 34 if self.is_reminder else 0
+        drop = 34 if self.show_drop else 0
         top = m + 13 + drop + (self.TAIL if below else 0)
         self.box.setContentsMargins(m + side, top, m + side, m + 13 + (0 if below else self.TAIL))
         self.below = below
@@ -150,6 +153,12 @@ class SpeechBubble(QWidget):
         self._life.stop()
         self.drank.emit()
 
+    def _snooze(self):
+        if self.is_reminder:
+            self.is_reminder = False
+            self.dismiss()
+            self.snoozed.emit()
+
     def _animate_drop(self):
         self.update(QRect(0, 0, self.width(), self.box.contentsMargins().top()))
 
@@ -178,7 +187,7 @@ class SpeechBubble(QWidget):
         p.setBrush(g)
         p.setPen(QPen(QColor("#f7c9dc"), 1.6))
         p.drawPath(body)
-        if self.button.isVisible():
+        if self.show_drop:
             self._paint_drop(p, r)
 
     def _paint_drop(self, p, r):

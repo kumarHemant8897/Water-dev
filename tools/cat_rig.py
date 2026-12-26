@@ -7,6 +7,7 @@ All coordinates are in a 512x512 design space with the ground at y=GROUND.
 from __future__ import annotations
 
 import math
+import os
 import random
 from functools import lru_cache
 
@@ -22,6 +23,15 @@ WHITE = (255, 255, 255)
 SHADE = (222, 208, 230)
 MAUVE = (150, 122, 160)
 PINK = QColor(255, 158, 184)
+COLLAR = ((244, 126, 164), (255, 172, 198), (255, 186, 208), (246, 128, 168), (222, 98, 142))
+IRIS = ((48, 62, 122), (82, 146, 222), (160, 232, 250))
+FRIEND = os.environ.get("MIMI_FRIEND") == "1"  # Mochi, the ginger kitten
+CREAM = ("chest", "paw")
+if FRIEND:
+    GINGER, GINGER_SHADE = (255, 211, 160), (233, 164, 104)
+    COLLAR = ((92, 186, 176), (150, 222, 212), (168, 230, 220), (96, 190, 180), (58, 146, 138))
+    IRIS = ((58, 92, 52), (124, 184, 92), (214, 240, 150))
+ANCHORS = None  # when a dict, poses record where the head and neck are
 
 
 def mix(a, b, t):
@@ -179,6 +189,18 @@ def oval(cx, cy, rx, ry, n=96, fn=None):
 # ---------------------------------------------------------------- parts
 @lru_cache(None)
 def part(name):
+    global WHITE, SHADE
+    if not FRIEND:
+        return _part(name)
+    keep = WHITE, SHADE
+    WHITE, SHADE = ((255, 250, 242), (240, 214, 188)) if name in CREAM else (GINGER, GINGER_SHADE)
+    try:
+        return _part(name)
+    finally:
+        WHITE, SHADE = keep
+
+
+def _part(name):
     if name == "head":
         def edge(a):  # long cheek ruffs, neat crown
             side = min(abs(a - 28), abs(a - 152))
@@ -247,6 +269,8 @@ def bezier_loop(segs, n=24):
 
 
 def put(p, name, x, y, rot=0, sx=1.0, sy=1.0):
+    if ANCHORS is not None:
+        return
     img, o = part(name)
     p.save()
     p.translate(x, y)
@@ -258,6 +282,8 @@ def put(p, name, x, y, rot=0, sx=1.0, sy=1.0):
 
 def draw_tail(p, pts, r0=15, r1=21, seed=21):
     """Fluffy tail along a cubic bezier (4 control points); plume widest past the middle."""
+    if ANCHORS is not None:
+        return
     rnd = random.Random(seed)
     a, b, c, d = pts
     layer = new_image(SIZE, SIZE)
@@ -275,7 +301,7 @@ def draw_tail(p, pts, r0=15, r1=21, seed=21):
         for side in (-1, 1, -.5, .5, 0):
             for _ in range(2):
                 nx, ny = -ty * side, tx * side
-                col = mix(WHITE, SHADE, max(0, (nx * .3 + ny * .8)) * .9 + .05 + rnd.random() * .12)
+                col = mix(GINGER if FRIEND else WHITE, GINGER_SHADE if FRIEND else SHADE, max(0, (nx * .3 + ny * .8)) * .9 + .05 + rnd.random() * .12)
                 k = .45 * abs(side) + .1
                 dx, dy = nx * k + tx * .8 + rnd.uniform(-.1, .1), ny * k + ty * .8 + rnd.uniform(-.1, .1)
                 m2 = math.hypot(dx, dy) or 1
@@ -310,12 +336,12 @@ def draw_eye(p, x, y, open_=1.0, gaze=(0, 0), style="open", side=1, scale=1.0):
     clip.addEllipse(QPointF(0, 0), rx, ry)
     p.fillPath(clip, QColor(60, 44, 74))
     p.save()
-    p.setClipPath(clip)
+    p.setClipPath(clip, Qt.IntersectClip)
     gx, gy = gaze[0] * 5, gaze[1] * 5
     g = QLinearGradient(0, -28, 0, 28)  # iris: dusk blue into bright aqua
-    g.setColorAt(0, QColor(48, 62, 122))
-    g.setColorAt(.5, QColor(82, 146, 222))
-    g.setColorAt(1, QColor(160, 232, 250))
+    g.setColorAt(0, qc(IRIS[0]))
+    g.setColorAt(.5, qc(IRIS[1]))
+    g.setColorAt(1, qc(IRIS[2]))
     p.setPen(Qt.NoPen)
     p.setBrush(g)
     p.drawEllipse(QPointF(gx, gy + 1), 21.5, 25.5)
@@ -370,7 +396,7 @@ def draw_face(p, f):
         m.cubicTo(mx + 13, my + 13 + h, mx - 13, my + 13 + h, mx - 13, my + 13)
         p.fillPath(m, QColor(196, 84, 112))
         p.save()
-        p.setClipPath(m)
+        p.setClipPath(m, Qt.IntersectClip)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(255, 150, 172))
         p.drawEllipse(QPointF(mx, my + 13 + h * .85), 10, h * .45)
@@ -414,13 +440,28 @@ def draw_head(p, x, y, f):
     s = f.get("scale", 1.0)
     p.scale(s, s)
     turn = f.get("turn", 0)
+    if ANCHORS is not None:
+        t = p.worldTransform()
+        ANCHORS["head"] = [t.m11() / S, t.m12() / S, t.m21() / S, t.m22() / S, t.dx() / S, t.dy() / S, turn, f.get("nod", 0)]
+        return p.restore()
     put(p, "ear", -66 + turn * 7, -70 + f.get("nod", 0) * -3, -20 + f.get("ear_l", 0))
     put(p, "ear", 66 + turn * 7, -70 + f.get("nod", 0) * -3, 20 - f.get("ear_r", 0), -1)
     put(p, "head", 0, 0)
+    if FRIEND:  # tabby stripes and a pale muzzle
+        g = QRadialGradient(QPointF(turn * 22, 52), 62)
+        g.setColorAt(0, QColor(255, 250, 242, 245))
+        g.setColorAt(.55, QColor(255, 250, 242, 200))
+        g.setColorAt(1, QColor(255, 250, 242, 0))
+        p.setPen(Qt.NoPen)
+        p.setBrush(g)
+        p.drawEllipse(QPointF(turn * 22, 52), 62, 40)
+        for x, l in ((-24, 26), (0, 36), (24, 26)):
+            for j in range(5):
+                tuft(p, x + turn * 12 + j - 2, -86 + j * 2, x * -.004, 1, l, 7, QColor(222, 142, 78, 120), .05)
     draw_face(p, f)
     # little forelock
     for i, (dx, l) in enumerate(((-.42, 17), (-.12, 25), (.2, 22), (.5, 15))):
-        tuft(p, turn * 8 + (i - 1.5) * 6, -92, dx, 1, l, 9, QColor(255, 255, 255, 235), .12)
+        tuft(p, turn * 8 + (i - 1.5) * 6, -92, dx, 1, l, 9, qc(GINGER if FRIEND else WHITE, 235), .12)
     p.restore()
 
 
@@ -428,13 +469,17 @@ def draw_collar(p, x, y, w=54, swing=0.0, rot=0):
     p.save()
     p.translate(x, y)
     p.rotate(rot)
-    pen = QPen(QColor(244, 126, 164), 11, Qt.SolidLine, Qt.RoundCap)
+    if ANCHORS is not None:
+        t = p.worldTransform()
+        ANCHORS["neck"] = [t.m11() / S, t.m12() / S, t.m21() / S, t.m22() / S, t.dx() / S, t.dy() / S]
+        return p.restore()
+    pen = QPen(qc(COLLAR[0]), 11, Qt.SolidLine, Qt.RoundCap)
     p.setBrush(Qt.NoBrush)
     path = QPainterPath(QPointF(-w, -8))
     path.quadTo(0, 21, w, -8)
     p.setPen(pen)
     p.drawPath(path)
-    p.setPen(QPen(QColor(255, 172, 198), 5, Qt.SolidLine, Qt.RoundCap))
+    p.setPen(QPen(qc(COLLAR[1]), 5, Qt.SolidLine, Qt.RoundCap))
     p.drawPath(path)
     for s in (-1, 1):  # bow
         b = QPainterPath(QPointF(0, 7))
@@ -442,12 +487,12 @@ def draw_collar(p, x, y, w=54, swing=0.0, rot=0):
         b.cubicTo(s * 36, 8, s * 34, 22, s * 27, 23)
         b.cubicTo(s * 18, 24, s * 8, 16, 0, 7)
         g = QLinearGradient(0, -12, 0, 24)
-        g.setColorAt(0, QColor(255, 186, 208))
-        g.setColorAt(1, QColor(246, 128, 168))
-        p.setPen(QPen(QColor(222, 98, 142), 1.6))
+        g.setColorAt(0, qc(COLLAR[2]))
+        g.setColorAt(1, qc(COLLAR[3]))
+        p.setPen(QPen(qc(COLLAR[4]), 1.6))
         p.setBrush(g)
         p.drawPath(b)
-        p.setPen(QPen(QColor(222, 98, 142, 150), 1.6, Qt.SolidLine, Qt.RoundCap))
+        p.setPen(QPen(qc(COLLAR[4], 150), 1.6, Qt.SolidLine, Qt.RoundCap))
         p.drawLine(QPointF(s * 9, 7), QPointF(s * 20, 5))
     p.save()  # water-drop charm
     p.translate(0, 12)
@@ -466,8 +511,8 @@ def draw_collar(p, x, y, w=54, swing=0.0, rot=0):
     p.setBrush(QColor(255, 255, 255, 220))
     p.drawEllipse(QPointF(-4, 21), 2.6, 4)
     p.restore()
-    p.setPen(QPen(QColor(222, 98, 142), 1.6))
-    p.setBrush(QColor(255, 160, 192))
+    p.setPen(QPen(qc(COLLAR[4]), 1.6))
+    p.setBrush(qc(COLLAR[1]))
     p.drawEllipse(QPointF(0, 6), 8, 7.5)
     p.restore()
 
@@ -606,7 +651,8 @@ def pose_sit(p, a):
     hx, hy = a.get("hx", 0), a.get("hy", 0)
     tw = a.get("tail", 0)
     lift = a.get("tail_up", 0)
-    draw_tail(p, ((312, 428), (398, 452), (418 + tw * 14, 372 - lift * 60), (386 + tw * 34, 330 - lift * 110 + abs(tw) * 6)))
+    if not a.get("no_tail"):
+        draw_tail(p, ((312, 428), (398, 452), (418 + tw * 14, 372 - lift * 60), (386 + tw * 34, 330 - lift * 110 + abs(tw) * 6)))
     put(p, "haunch", 192, 414, 12)
     put(p, "haunch", 320, 414, -12)
     put(p, "body", 256, 372 - br * 1.5, 0, 1 + br * .012, 1 + br * .018)
@@ -720,6 +766,11 @@ def render(spec) -> Image.Image:
     img = new_image(SIZE, SIZE)
     p = hq(QPainter(img))
     p.scale(S, S)
+    if spec.get("back"):
+        spec["back"](p)
+    p.save()
+    if spec.get("clip"):  # everything below this line is hidden, e.g. inside a box
+        p.setClipRect(QRectF(0, 0, SIZE, spec["clip"]))
     jump, sq = spec.get("y", 0), spec.get("squash", 0)
     p.translate(256, GROUND)
     p.rotate(spec.get("lean", 0))
@@ -730,7 +781,12 @@ def render(spec) -> Image.Image:
     POSES[spec["pose"]](p, spec["args"])
     if spec.get("over"):
         spec["over"](p)
+    p.restore()
+    if spec.get("top"):
+        spec["top"](p)
     p.end()
+    if ANCHORS is not None:
+        return None
     im = to_pil(img)
     # A soft mauve contour keeps a white cat readable on white windows.
     a = im.getchannel("A").point(lambda v: 255 if v > 200 else 0)
@@ -757,3 +813,84 @@ def render(spec) -> Image.Image:
     out = Image.alpha_composite(to_pil(shadow), contour)
     out = Image.alpha_composite(out, im).resize((SIZE, SIZE), Image.LANCZOS)
     return out.transpose(Image.FLIP_LEFT_RIGHT) if spec.get("flip") else out
+
+
+# ---------------------------------------------------------------- props for the 1.1 animations
+def draw_butterfly(p, x, y, flap, rot):
+    p.save()
+    p.translate(x, y)
+    p.rotate(rot)
+    for s in (-1, 1):
+        p.save()
+        p.scale(s * (.35 + .65 * flap), 1)
+        for (cx, cy, rx, ry), c in (((17, -9, 16, 13), (196, 170, 250)), ((13, 10, 11, 10), (255, 178, 206))):
+            g = QRadialGradient(QPointF(cx - 6, cy), rx * 1.5)
+            g.setColorAt(0, QColor(255, 240, 250))
+            g.setColorAt(1, qc(c))
+            p.setPen(QPen(QColor(132, 104, 190), 1.6))
+            p.setBrush(g)
+            p.drawEllipse(QPointF(cx, cy), rx, ry)
+        p.restore()
+    p.setPen(QPen(QColor(92, 70, 120), 4, Qt.SolidLine, Qt.RoundCap))
+    p.drawLine(QPointF(0, -8), QPointF(0, 11))
+    p.setPen(QPen(QColor(92, 70, 120), 1.5, Qt.SolidLine, Qt.RoundCap))
+    p.drawLine(QPointF(0, -9), QPointF(-6, -18))
+    p.drawLine(QPointF(0, -9), QPointF(6, -18))
+    p.restore()
+
+
+def draw_box(p, pop, front):
+    if pop <= .02:
+        return
+    p.save()
+    p.translate(256, GROUND)
+    p.scale(pop, pop)
+    edge = QPen(QColor(176, 124, 84), 2.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+    p.setPen(edge)
+    if not front:
+        p.setBrush(QColor(190, 138, 96))
+        p.drawPolygon(QPolygonF([QPointF(-122, -112), QPointF(122, -112), QPointF(108, -138), QPointF(-108, -138)]))
+    else:
+        g = QLinearGradient(0, -112, 0, 4)
+        g.setColorAt(0, QColor(240, 200, 156))
+        g.setColorAt(1, QColor(220, 170, 122))
+        p.setBrush(g)
+        p.drawRoundedRect(QRectF(-122, -112, 244, 116), 6, 6)
+        p.setBrush(QColor(247, 214, 174))
+        for s in (-1, 1):
+            p.drawPolygon(QPolygonF([QPointF(s * 122, -112), QPointF(s * 108, -138), QPointF(s * 150, -128), QPointF(s * 166, -98)]))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(250, 226, 192, 150))
+        p.drawRect(QRectF(-17, -111, 34, 114))
+        p.setPen(QPen(QColor(206, 92, 128), 2))
+        p.setBrush(QColor(255, 150, 182))
+        p.drawPath(heart_path(0, -52, 17))
+    p.restore()
+
+
+def draw_post(p, x, pop):
+    if pop <= .02:
+        return
+    p.save()
+    p.translate(x, GROUND)
+    p.scale(pop, pop)
+    p.setPen(QPen(QColor(198, 112, 150), 2))
+    g = QLinearGradient(-60, 0, 60, 0)
+    g.setColorAt(0, QColor(255, 206, 222))
+    g.setColorAt(1, QColor(244, 150, 184))
+    p.setBrush(g)
+    p.drawRoundedRect(QRectF(-58, -16, 116, 22), 10, 10)
+    r = QLinearGradient(-22, 0, 22, 0)
+    r.setColorAt(0, QColor(238, 212, 172))
+    r.setColorAt(.4, QColor(250, 232, 200))
+    r.setColorAt(1, QColor(206, 168, 122))
+    p.setPen(QPen(QColor(178, 136, 92), 2))
+    p.setBrush(r)
+    p.drawRoundedRect(QRectF(-21, -268, 42, 254), 8, 8)
+    p.setPen(QPen(QColor(186, 146, 102, 150), 1.8, Qt.SolidLine, Qt.RoundCap))
+    for i in range(21):
+        p.drawLine(QPointF(-19, -258 + i * 12), QPointF(19, -252 + i * 12))
+    p.setPen(QPen(QColor(198, 112, 150), 2))
+    p.setBrush(g)
+    p.drawEllipse(QPointF(0, -276), 34, 14)
+    p.restore()

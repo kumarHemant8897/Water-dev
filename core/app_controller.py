@@ -1,11 +1,10 @@
 """Wires everything together. Owns the lifetime of every window, timer and manager."""
 from __future__ import annotations
 
-import ctypes
-
 from PySide6.QtCore import QObject, QPoint, QTimer
 
 from core.animation_manager import ACTION, AMBIENT, DRAG, IDLE, REMINDER, AnimationLibrary, AnimationManager
+from core.extras import Extras
 from core.interaction_manager import WAKE_LINES, Brain, InteractionManager
 from core.pet_state_manager import PetStateManager
 from core.reminder_manager import ReminderManager, fill, pick_message
@@ -16,24 +15,17 @@ from ui.cat_widget import CatWidget
 from ui.interaction_panel import InteractionPanel
 from ui.settings_window import SettingsWindow
 from ui.speech_bubble import SpeechBubble
-from ui.tray_manager import TrayManager, build_menu
+from ui.tray_manager import TrayManager, build_menu, fill_menu
 from ui.welcome_window import WelcomeWindow
 from utils import screen_utils
 from utils.sound_utils import SoundPlayer
-from utils.system_utils import log
+from utils.system_utils import fullscreen_app_running, idle_seconds, log
 
 BUBBLE_SECONDS = 14
 THANKS = "Yayyyy! Proud of you! ❤️"
 
 
-def fullscreen_app_running() -> bool:
-    state = ctypes.c_int()
-    try:
-        if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0:
-            return state.value in (2, 3, 4)  # busy, full-screen game, presentation
-    except OSError:
-        pass
-    return False
+AWAY = 5 * 60  # seconds without keyboard or mouse before reminders wait for her return
 
 
 class MimiApp(QObject):
@@ -43,6 +35,10 @@ class MimiApp(QObject):
         self.hidden = False  # hidden for this session
         self._peeking = False  # shown only for a reminder
         self._reminding = False
+        self._helper = None  # (id, text) when the reminder on screen is not about water
+        self._snoozed = {}
+        self.running = False
+        self.extras = None
         self.settings = SettingsManager()
         self.store = StateStore()
         self.startup = startup or StartupManager()
@@ -60,6 +56,7 @@ class MimiApp(QObject):
         self.menu = build_menu(self, tray=False)
         self.tray = TrayManager(self)
         self.system = SleepWakeManager(qapp, instance)
+        self.extras = Extras(self)
         self.settings_window = None
         self.welcome = None
         self._drag_from_sleep = False
@@ -69,7 +66,7 @@ class MimiApp(QObject):
         self._zzz = QTimer(self, interval=2300)
         self._zzz.timeout.connect(lambda: self.pet.asleep and self.anim.state.startswith("sleeping") and self.cat.emit("zzz", 1))
         self._house = QTimer(self, interval=30_000)
-        self._house.timeout.connect(self.sync_sleep)
+        self._house.timeout.connect(self._housekeeping)
         self._screens = QTimer(self, singleShot=True, interval=700)
         self._screens.timeout.connect(self._display_changed)
         self._peek_end = QTimer(self, singleShot=True)
@@ -89,13 +86,14 @@ class MimiApp(QObject):
         self.anim.finished.connect(lambda _s: QTimer.singleShot(1200, self.sync_sleep))
         self.reminders.due.connect(self._reminder_due)
         self.reminders.status_changed.connect(self.tray.refresh)
-        self.bubble.drank.connect(self.drank_water)
+        self.bubble.drank.connect(self._accepted)
+        self.bubble.snoozed.connect(self._snooze)
         self.bubble.closed.connect(self._bubble_closed)
         self.settings.changed.connect(self._setting)
         self.system.woke.connect(self._woke)
         self.system.clock_changed.connect(self.reminders.check)
         self.system.show_requested.connect(self._second_launch)
-        self.system.quit_requested.connect(self.quit)
+        self.system.quit_requested.connect(lambda: self.quit("asked by the installer or --quit"))
         qapp.screenAdded.connect(self._watch_screen)
         qapp.screenRemoved.connect(lambda _s: self._screens.start())
         for s in qapp.screens():
@@ -104,6 +102,7 @@ class MimiApp(QObject):
 
     # -- start and stop ---------------------------------------------------
     def start(self):
+        self.extras.unpack_gift()
         if not self.settings.get("general.welcomed"):
             self.welcome = WelcomeWindow(self.settings)
             self.welcome.finished.connect(self._welcomed)
@@ -132,12 +131,15 @@ class MimiApp(QObject):
         self._apply_visibility()
         self.reminders.start()
         self._house.start()
+        self.running = True
+        self.extras.begin()
         if self.should_sleep():
             self.pet.set_asleep(True)
             self.anim.set_base("sleeping")
             self._zzz.start()
 
-    def quit(self):
+    def quit(self, why="settings"):
+        log.info("Closing: %s", why)
         self.shutdown()
         self.qapp.quit()
 
@@ -152,6 +154,7 @@ class MimiApp(QObject):
         except Exception:
             log.exception("Problem while closing")
         self.brain.stop()
+        self.extras.close()
         self.anim.stop()
         for t in (self._zzz, self._house, self._screens, self._peek_end, self._announce):
             t.stop()
@@ -194,7 +197,7 @@ class MimiApp(QObject):
         old, size = self.home, self.cat.size_px
         self.home = screen_utils.clamp_feet(self._wanted_home, size)  # also returns to a reconnected monitor
         self.cat.move_feet(self.home if self.home != old else screen_utils.clamp_feet(self.cat.feet, size))
-        self.cat.raise_()
+        self.extras.arrange()
 
     # -- visibility -------------------------------------------------------
     def _apply_visibility(self):
@@ -212,6 +215,21 @@ class MimiApp(QObject):
             self.cat.hide()
             self.anim.stop()
             self._zzz.stop()
+            self.extras.stop_game(quiet=True)
+        if self.running:
+            self.extras.arrange()
+
+    def peeking(self):
+        return self._peeking
+
+    def _housekeeping(self):
+        self.sync_sleep()
+        now = self.reminders.mono()
+        for k, (at, text) in list(self._snoozed.items()):
+            if now >= at and not self._reminding:
+                del self._snoozed[k]
+                return self.helper_due(k, text)
+        self.extras.house()
 
     def show_cat(self):
         self.hidden = self._peeking = False
@@ -236,7 +254,7 @@ class MimiApp(QObject):
 
     # -- sleep ------------------------------------------------------------
     def should_sleep(self):
-        return self.settings.get("animations.sleep_mode") or self.reminders.quiet()
+        return self.settings.get("animations.sleep_mode") or self.reminders.quiet() or self.extras.focus.phase == "focus"
 
     def sync_sleep(self):
         if self._closed or self._reminding or self.cat.dragging:
@@ -276,10 +294,14 @@ class MimiApp(QObject):
 
     def busy(self):
         return (self._reminding or self.cat.dragging or self.panel.isVisible() or self.menu.isVisible()
-                or self.bubble.isVisible() or fullscreen_app_running())
+                or self.bubble.isVisible() or bool(self.extras.game) or self.extras.breath.isVisible() or fullscreen_app_running())
 
     def _held(self):
         if self.settings.get("animations.sleep_mode") and not self.settings.get("reminders.during_sleep_mode"):
+            return True
+        if self.extras and self.extras.focus.phase == "focus":
+            return True
+        if self.settings.get("reminders.smart") and (fullscreen_app_running() or idle_seconds() > AWAY):
             return True
         visible = self.settings.get("general.cat_enabled") and not self.hidden
         return not visible and not self.settings.get("system.run_in_background")
@@ -290,10 +312,22 @@ class MimiApp(QObject):
             self.reminders.showing = True
             self._reminder_due(fill(pick_message(self.settings), self.settings))
 
-    def _reminder_due(self, text):
-        self._reminding = True
+    def helper_due(self, key, text):
+        """Eyes, stretch, lunch and the user's own reminders."""
+        if self._reminding:
+            self._snoozed[key] = (self.reminders.mono() + 60, text)
+            return
+        self._reminder_due(text, helper=(key, text))
+
+    def _reminder_due(self, text, helper=None):
+        if self._reminding:  # water while another reminder is showing: a moment later
+            self.reminders.snooze(1)
+            return
+        self._reminding, self._helper = True, helper
+        self.extras.stop_game(quiet=True)
+        self.extras.breath.isVisible() and self.extras.breath._end(False)
         self._reminder_text = text
-        self.pet.thirsty = True
+        self.pet.thirsty = helper is None
         self.panel.hide()
         self._peek_end.stop()
         if not self.cat.isVisible():
@@ -307,25 +341,51 @@ class MimiApp(QObject):
     def _show_reminder_bubble(self):
         if not self._reminding:
             return
-        self.bubble.say(self._reminder_text, BUBBLE_SECONDS, self.cat, reminder=True)
-        self.cat.emit("drop", 6)
+        helper = self._helper is not None
+        self.bubble.say(self._reminder_text, BUBBLE_SECONDS, self.cat, reminder=True, drop=not helper,
+                        button="Done!" if helper else "I drank water!")
+        self.cat.emit("star" if helper else "drop", 6)
         self.sounds.play("reminder")
 
     def _finish_reminder(self):
-        self._reminding = False
+        self._reminding, self._helper = False, None
         self.pet.thirsty = False
         self._announce.stop()
         self.anim.release("attention")
 
     def _bubble_closed(self, was_reminder):
         if was_reminder:
-            self.reminders.dismiss()
+            if not self._helper:
+                self.reminders.dismiss()
             self._finish_reminder()
             QTimer.singleShot(1500, self.sync_sleep)
             self._peek_end.start(1200)
 
+    def _accepted(self):
+        if not self._helper:
+            return self.drank_water()
+        self._finish_reminder()
+        self.wake(silent=True)
+        self.anim.play("happy", ACTION)
+        self.cat.emit("heart", 8)
+        self.say("Good job! I'm proud of you! 💗", 3.2)
+        self.sounds.play("yay")
+        self._peek_end.start(4200)
+
+    def _snooze(self):
+        helper = self._helper
+        self._finish_reminder()
+        if helper:
+            self._snoozed[helper[0]] = (self.reminders.mono() + 600, helper[1])
+        else:
+            self.reminders.snooze(10)
+        QTimer.singleShot(1500, self.sync_sleep)
+        self._peek_end.start(1200)
+
     def drank_water(self):
         """From the bubble's button or the menu."""
+        if self._reminding and self._helper:  # keep the other reminder for a moment later
+            self._snoozed[self._helper[0]] = (self.reminders.mono() + 60, self._helper[1])
         self._finish_reminder()
         self.reminders.acknowledge()
         self.pet.record("drank")
@@ -347,7 +407,8 @@ class MimiApp(QObject):
         self.reminders.resume()
 
     def _cancel_reminder(self):
-        self.reminders.dismiss()
+        if not self._helper:
+            self.reminders.dismiss()
         self._finish_reminder()
         self.bubble.dismiss()
         self._peek_end.start(1200)
@@ -368,6 +429,7 @@ class MimiApp(QObject):
 
     def _context_menu(self, pos):
         self.brain.halt()
+        fill_menu(self.menu, self, tray=False)
         self.menu.popup(pos)
 
     def pet_from_tray(self):
@@ -391,6 +453,8 @@ class MimiApp(QObject):
     def _drag_started(self):
         self.brain.halt()
         self.panel.hide()
+        self.extras.stop_game(quiet=True)
+        self.extras.home.hide()
         self._drag_from_sleep = self.pet.asleep
         self.wake(silent=True)
         self.anim.play("dragged", DRAG)
@@ -406,6 +470,7 @@ class MimiApp(QObject):
             if self._drag_from_sleep:
                 self.fall_asleep()
         self.bubble.reposition()
+        self.extras.arrange()
 
     # -- settings ---------------------------------------------------------
     def _setting(self, key, v):
@@ -444,6 +509,7 @@ class MimiApp(QObject):
             self.tray.set_visible(v)
             if not v and not self.settings.get("general.cat_enabled"):
                 self._need_tray()
+        self.extras.setting(key)
         self.tray.refresh()
 
     def _need_tray(self):

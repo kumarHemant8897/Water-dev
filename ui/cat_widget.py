@@ -4,11 +4,14 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QPainter
+from PySide6.QtGui import QPainter, QPixmap, QTransform
 from PySide6.QtWidgets import QApplication, QWidget
 
 from utils import screen_utils
-from utils.animation_utils import ParticleSystem
+from utils.animation_utils import FALLING, ParticleSystem
+from utils.system_utils import resource_path
+
+OUTFIT_BOX = (-170, -240, 340, 360)  # must match tools/wardrobe.py
 
 
 class CatWidget(QWidget):
@@ -23,10 +26,11 @@ class CatWidget(QWidget):
     HEAD_ROOM, SIDE_ROOM = .30, .12  # extra space for hearts, relative to the cat
     FOOT = .925  # ground line inside a frame
 
-    def __init__(self, anim, settings):
+    def __init__(self, anim, settings, size=None, title="Mimi"):
         super().__init__(None)
         self.anim, self.settings = anim, settings
-        self.size_px = settings.get("general.cat_size")
+        self.size_px = size or settings.get("general.cat_size")
+        self.outfit, self._wear = "none", {}
         self.feet = QPoint(0, 0)
         self.particles = ParticleSystem()
         self.dragging = False
@@ -34,8 +38,8 @@ class CatWidget(QWidget):
         self._double = False
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setWindowTitle("Mimi")
-        self.setAccessibleName("Mimi the desktop cat")
+        self.setWindowTitle(title)
+        self.setAccessibleName(f"{title} the desktop cat")
         self.setCursor(Qt.OpenHandCursor)
         self.apply_flags()
         self.setWindowOpacity(settings.get("general.opacity") / 100)
@@ -77,6 +81,8 @@ class CatWidget(QWidget):
 
     def top_center(self) -> QPoint:
         tall = .56 if self.anim.state.startswith("sleeping") else .80
+        if self.outfit in ("party_hat", "santa_hat", "crown"):
+            tall += {"party_hat": .16, "santa_hat": .08, "crown": .06}[self.outfit]
         return self.feet - QPoint(0, int(self.size_px * tall))
 
     def face_left(self) -> bool:
@@ -104,6 +110,9 @@ class CatWidget(QWidget):
 
     def _sprite(self, p, rect, state, index, flip, px, opacity):
         pm = self.anim.lib.frame(state, index, px)
+        if self.outfit != "none":
+            pm = self._dressed(pm, state, index, px)
+            rect = QRectF(rect.left(), rect.top() - rect.height() * self.HEAD_ROOM, rect.width(), rect.height() * (1 + self.HEAD_ROOM))
         p.save()
         p.setOpacity(opacity)
         if flip:
@@ -113,6 +122,39 @@ class CatWidget(QWidget):
         p.drawPixmap(rect, pm, QRectF(pm.rect()))
         p.restore()
 
+    def set_outfit(self, name):
+        if name != self.outfit:
+            self.outfit, self._wear = name, {}
+            self.update()
+
+    def _dressed(self, frame, state, index, px) -> QPixmap:
+        """The frame with her outfit on, with extra room on top for hats."""
+        room = px * self.HEAD_ROOM
+        out = QPixmap(px, round(px + room))
+        out.fill(Qt.transparent)
+        p = QPainter(out)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        p.drawPixmap(0, round(room), frame)
+        a = self.anim.lib.anchors.get(state, [{}])[index % len(self.anim.lib.anchors.get(state, [{}]))]
+        neck = self.outfit == "scarf"
+        if ("neck" if neck else "head") in a:
+            x, y, w, h = OUTFIT_BOX
+            k = px / 512
+            if px not in self._wear:  # scaled once per size
+                src = QPixmap(str(resource_path("assets", "outfits", f"{self.outfit}.webp")))
+                self._wear = {px: src.scaled(round(w * k * 1.2), round(h * k * 1.2), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)}
+            m = a["neck"] if neck else a["head"]
+            p.translate(0, room)
+            p.scale(k, k)
+            p.setTransform(QTransform(*m[:6]), True)
+            if not neck:
+                turn, nod = m[6:]
+                p.translate(*((turn * 22, nod * 12) if self.outfit == "glasses" else (turn * 7, nod * 3)))
+            pm = self._wear[px]
+            p.drawPixmap(QRectF(x, y, w, h), pm, QRectF(pm.rect()))
+        p.end()
+        return out
+
     # -- particles --------------------------------------------------------
     def emit(self, kind, count=6):
         if not self.isVisible():
@@ -121,6 +163,8 @@ class CatWidget(QWidget):
             count = max(1, count // 3)
         s = self.size_px
         x, y = self.width() / 2, s * (self.HEAD_ROOM + .34)
+        if kind in FALLING:
+            y = s * .08
         if kind == "zzz":
             x, y = self.width() * (.44 if self.anim.state == "sleeping" else .66), s * (self.HEAD_ROOM + .52)
         if kind == "drop":  # beside her rather than on her forehead

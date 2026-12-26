@@ -8,10 +8,11 @@ from utils import system_utils
 
 class PetStateManager(QObject):
     changed = Signal()
+    recorded = Signal(str)
 
-    MOODS = {"pet": "Loved ❤️", "treat": "Yummy happy 🐟", "play": "Playful 🧶", "water": "Refreshed 💧",
+    MOODS = {"pet": "Loved ❤️", "treat": "Yummy happy 🐟", "play": "Playful 🧶", "game": "Playful 🧶", "water": "Refreshed 💧",
              "drank": "So proud 💖", "click": "Happy ❤️", "drag": "Adventurous ✨"}
-    LABELS = {"pet": "cuddles", "treat": "a treat", "play": "playtime", "water": "sharing water", "drank": "a sip together",
+    LABELS = {"pet": "cuddles", "treat": "a treat", "play": "playtime", "game": "a game", "water": "sharing water", "drank": "a sip together",
               "click": "a little hello", "drag": "a ride"}
 
     def __init__(self, store, wall=system_utils.wall, parent=None):
@@ -23,6 +24,7 @@ class PetStateManager(QObject):
     def record(self, kind):
         self.store.update(last_kind=kind, last_time=round(self.wall()))
         self.changed.emit()
+        self.recorded.emit(kind)
 
     def set_asleep(self, on):
         if self.asleep != on:

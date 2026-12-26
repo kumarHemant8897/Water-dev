@@ -1,4 +1,7 @@
-"""Render every animation frame, the icons and illustrations.  Usage: python tools/generate_art.py"""
+"""Render every animation frame, the icons and illustrations.
+
+Usage: python tools/generate_art.py [state ...]     (set MIMI_FRIEND=1 to render Mochi instead)
+"""
 from __future__ import annotations
 
 import json
@@ -13,6 +16,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).parent))
 ROOT = Path(__file__).resolve().parent.parent
 CAT = ROOT / "assets" / "cat"
+FRIEND = os.environ.get("MIMI_FRIEND") == "1"
+OUT = ROOT / "assets" / "friend" if FRIEND else CAT
 
 # state: (fps, frames, loop)
 STATES = {
@@ -21,7 +26,9 @@ STATES = {
     "walking": (24, 24, True), "stretching": (24, 64, False), "happy": (24, 40, False), "drinking": (24, 92, False),
     "attention": (24, 36, True), "love": (24, 52, False), "petting": (20, 48, False), "eating": (20, 56, False),
     "playing": (24, 64, False), "dragged": (15, 30, True), "react": (24, 26, False), "grooming": (20, 56, False),
+    "butterfly": (24, 76, False), "boxed": (20, 72, False), "scratching": (20, 60, False), "meditating": (12, 96, True),
 }
+FRIEND_STATES = ["idle", "look_left", "look_right", "sleeping", "walking", "happy", "petting", "playing"]
 
 
 def sin(t):
@@ -50,7 +57,7 @@ def flick(t, c, w=.03, amp=14):
 
 
 def sit(face, **a):
-    k = {n: a.pop(n) for n in ("y", "squash", "over", "under", "lean") if n in a}
+    k = {n: a.pop(n) for n in ("y", "squash", "over", "under", "lean", "top", "back", "clip", "shadow", "shadow_a") if n in a}
     return {"pose": "sit", "args": {"face": face, **a}, **k}
 
 
@@ -219,6 +226,38 @@ def spec(state, i, n):
         return sit({"eyes": "closed" if .16 < t < .88 else "open", "tongue": .5 + .5 * lick if .2 < t < .82 else 0,
                     "tilt": (8 + 4 * lick) * k, "nod": .5 * k, "turn": .25 * k, "ear_r": -6 * k},
                    paw_r=k * (.62 + .06 * lick), hy=(6 + 3 * lick) * k, hx=8 * k, tail=.6 * sin(t), breath=sin(t * 2))
+    if state == "butterfly":
+        a = 2 * math.pi * t * 1.5
+        k = ramp(t, .05, .15, .88, .98)
+        bx, by = 256 + 150 * math.sin(a), 118 + 46 * math.sin(a * 2) - 150 * (1 - k)
+        swat = max(0, math.sin(a) - .55) / .45
+
+        def fly(p):
+            R.draw_butterfly(p, bx, by, abs(math.sin(t * 60)), 14 * math.cos(a))
+        dx = math.sin(a)
+        return sit({"turn": .6 * dx * k, "nod": -.7 * k, "gaze": (dx, -1), "wide": 1.06, "mouth": .4 * k, "blush": .8, "tilt": 5 * dx * k,
+                    "ear_l": 6 * k, "ear_r": 6 * k}, hx=8 * dx * k, hy=-4 * k, tail=1.1 * sin(t * 4), tail_up=.6 * k, paw_r=swat * k * .95,
+                   lean=2.5 * dx * k, top=fly)
+    if state == "boxed":
+        up, down = ramp(t, .26, .38, .89, .97), ramp(t, .07, .17, .89, .97)
+        lid = ease(t / .07) * (1 - ease((t - .94) / .06))
+        depth = 235 * down - 165 * up + 5 * sin(t * 4) * up
+        return sit({"wide": 1.06, "gaze": (sin(t * 2) * up, -.1), "open": blink(t, .5, .66), "blush": .85, "mouth": .5 * ramp(t, .5, .56, .75, .8),
+                    "tilt": 7 * sin(t * 2) * up, "ear_l": flick(t, .42), "ear_r": flick(t, .6)}, y=-depth, clip=462 if depth > 4 else None,
+                   no_tail=.05 < t < .97, shadow=140, back=lambda p: R.draw_box(p, lid, False), top=lambda p: R.draw_box(p, lid, True))
+    if state == "scratching":
+        k = ramp(t, .08, .22, .82, .95)
+        c = sin(t * 9) * k
+        legs = [(64, -74 * k - 13 * c, 1 + .1 * k), (-58, 16 * k, 1), (54, -80 * k + 13 * c, 1 + .1 * k), (-66, 20 * k, 1)]
+        pop = ease(t / .06) * (1 - ease((t - .96) / .04))
+        return {"pose": "side", "back": lambda p: R.draw_post(p, 440, pop), "shadow": 150, "shadow_x": 280, "args": {
+            "legs": legs, "bx": 214 + 8 * k, "by": 366 - 22 * k, "rot": -34 * k, "tail": .8 * sin(t * 3),
+            "head": (312 - 2 * k, 262 - 54 * k + 3 * c),
+            "face": {"turn": .75, "scale": .92, "eyes": "happy" if .2 < t < .85 else "open", "mouth": .5 * k, "blush": .9, "tilt": -6 * k + 2 * c}}}
+    if state == "meditating":
+        b = (1 - math.cos(2 * math.pi * t)) / 2  # 4 s in, 4 s out
+        return sit({"eyes": "closed", "blush": .7 + .2 * b, "nod": -.2 * b, "ear_l": -3 * b, "ear_r": -3 * b}, breath=3.2 * b - .6,
+                   hy=-3 * b, tail=.3 * sin(t))
     raise KeyError(state)
 
 
@@ -232,7 +271,27 @@ def work(job):
     import cat_rig as R
     state, i, n = job
     im = R.render(spec(state, i, n))
+    if R.FRIEND:
+        from PIL import Image
+        return im.resize((384, 384), Image.LANCZOS).save(OUT / state / f"{i:03d}.webp", quality=84, alpha_quality=90, method=4)
     im.save(CAT / state / f"{i:03d}.webp", quality=88, alpha_quality=95, method=4)
+
+
+def anchors():
+    """Where hats, glasses and scarves go in every frame."""
+    from PySide6.QtGui import QGuiApplication
+    global _app
+    _app = QGuiApplication.instance() or QGuiApplication([])
+    import cat_rig as R
+    out = {}
+    for s, (_, n, _) in STATES.items():
+        out[s] = []
+        for i in range(n):
+            R.ANCHORS = {}
+            R.render(spec(s, i, n))
+            out[s].append({k: [round(v, 3) for v in a] for k, a in R.ANCHORS.items()})
+    R.ANCHORS = None
+    (CAT / "anchors.json").write_text(json.dumps(out, separators=(",", ":")))
 
 
 def extras():
@@ -265,16 +324,21 @@ def extras():
 
 
 def main():
-    only = sys.argv[1:] or list(STATES)
+    only = sys.argv[1:] or (FRIEND_STATES if FRIEND else list(STATES))
     jobs = []
     for s in only:
-        shutil.rmtree(CAT / s, ignore_errors=True)
-        (CAT / s).mkdir(parents=True)
+        shutil.rmtree(OUT / s, ignore_errors=True)
+        (OUT / s).mkdir(parents=True)
         jobs += [(s, i, STATES[s][1]) for i in range(STATES[s][1])]
     with ProcessPoolExecutor(max(2, (os.cpu_count() or 4) // 2)) as ex:
         list(ex.map(work, jobs, chunksize=6))
-    (CAT / "manifest.json").write_text(json.dumps({s: {"fps": f, "frames": n, "loop": l} for s, (f, n, l) in STATES.items()}, indent=1))
-    extras()
+    states = {s: v for s, v in STATES.items() if not FRIEND or s in FRIEND_STATES}
+    (OUT / "manifest.json").write_text(json.dumps({s: {"fps": f, "frames": n, "loop": l} for s, (f, n, l) in states.items()}, indent=1))
+    if not FRIEND:
+        anchors()
+        extras()
+        import wardrobe
+        wardrobe.main()
     print(len(jobs), "frames")
 
 

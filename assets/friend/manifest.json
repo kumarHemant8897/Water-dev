@@ -1,0 +1,42 @@
+{
+ "idle": {
+  "fps": 15,
+  "frames": 60,
+  "loop": true
+ },
+ "look_left": {
+  "fps": 15,
+  "frames": 30,
+  "loop": false
+ },
+ "look_right": {
+  "fps": 15,
+  "frames": 30,
+  "loop": false
+ },
+ "sleeping": {
+  "fps": 12,
+  "frames": 48,
+  "loop": true
+ },
+ "walking": {
+  "fps": 24,
+  "frames": 24,
+  "loop": true
+ },
+ "happy": {
+  "fps": 24,
+  "frames": 40,
+  "loop": false
+ },
+ "petting": {
+  "fps": 20,
+  "frames": 48,
+  "loop": false
+ },
+ "playing": {
+  "fps": 24,
+  "frames": 64,
+  "loop": false
+ }
+}

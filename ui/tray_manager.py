@@ -19,7 +19,10 @@ def build_menu(app, tray: bool) -> QMenu:
     m = QMenu()
     _style(m)
     m.aboutToShow.connect(lambda: fill_menu(m, app, tray))
-    fill_menu(m, app, tray)
+    if tray:
+        fill_menu(m, app, tray)
+    else:
+        m.addAction("Mimi")  # popup() needs something to measure; filled just before showing
     return m
 
 
@@ -40,10 +43,42 @@ def fill_menu(m: QMenu, app, tray):
         m.addSeparator()
         add(m, f"Pet {name}", app.pet_from_tray)
     else:
+        x = app.extras
+        k = x.keepsakes
+        gifts = [("Open when...", x.open_letters, k.all("envelopes")), ("Read me a love note", x.love_note, k.all("notes")),
+                 ("Show me a photo", x.show_photo, k.photos()), ("Play the voice note", x.play_voice, k.voice())]
+        for text, fn, have in gifts:
+            if have:
+                add(m, text, fn)
+        if any(have for _, _, have in gifts):
+            m.addSeparator()
+
+        def group(title):
+            g = m.addMenu(title)
+            _style(g)
+            return g
         add(m, f"Pet {name}", i.pet)
         add(m, "Give a treat", i.treat)
-        add(m, "Play", i.play)
         add(m, "Give water", i.give_water)
+        g = group("Play")
+        add(g, "Bat the yarn", i.play)
+        add(g, "Throw the yarn", x.throw_yarn)
+        add(g, "Laser pointer", x.play_laser)
+        if x.game:
+            add(g, "Stop the game", x.stop_game)
+        g = group("Little things")
+        add(g, "Fortune cookie", x.fortune)
+        add(g, "Breathe together", x.breathe)
+        add(g, "How are you feeling?", lambda: x.mood.open_by(app.cat))
+        add(g, "To-do list", lambda: x.todo.open_by(app.cat))
+        g = group("Focus time")
+        if x.focus.phase:
+            left = g.addAction(f"{'Focus' if x.focus.phase == 'focus' else 'Break'}: {max(1, round(x.focus.left() / 60))} min left")
+            left.setEnabled(False)
+            add(g, "Stop", x.stop_focus)
+        else:
+            for mins in (15, 25, 45):
+                add(g, f"{mins} minutes", lambda mins=mins: x.start_focus(mins))
         if app.pet.asleep:
             add(m, "Wake up", i.wake)
         else:
@@ -65,7 +100,7 @@ def fill_menu(m: QMenu, app, tray):
     add(m, "Settings", app.open_settings)
     if not tray:
         add(m, f"Hide {name}", app.hide_cat)
-    add(m, "Exit", app.quit)
+    add(m, "Exit", lambda: app.quit("Exit in the menu"))
 
 
 class TrayManager(QObject):
@@ -80,6 +115,10 @@ class TrayManager(QObject):
         self.refresh()
 
     def refresh(self):
+        x = self.app.extras
+        if x and x.focus.phase:
+            what = "Focus" if x.focus.phase == "focus" else "Break"
+            return self.icon.setToolTip(f"{self.app.settings.get('general.cat_name')}\n{what}: {max(1, round(x.focus.left() / 60))} min left")
         self.icon.setToolTip(f"{self.app.settings.get('general.cat_name')}\nNext water reminder: "
                              f"{self.app.reminders.status_text().lower()}")
 

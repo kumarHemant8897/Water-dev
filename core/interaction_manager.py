@@ -7,6 +7,7 @@ from PySide6.QtCore import QObject, QPoint, QTimer
 from PySide6.QtGui import QCursor
 
 from core.animation_manager import ACTION, AMBIENT, IDLE
+from core.companionship import TRICKS
 from utils import screen_utils, system_utils
 
 LOVE_LINES = ["Meowww! I love you! ❤️", "You are my favourite human!", "Sending you little hugs! 🐾", "You + me = purrfect 💕",
@@ -36,6 +37,7 @@ class InteractionManager(QObject):
         a = self.app
         if a.reminder_active():
             return False
+        a.extras.stop_game(quiet=True)
         a.wake(silent=True)
         a.brain.halt()
         if not a.anim.play(state, ACTION, on_done, loops, flip=a.cat.face_left() if state == "drinking" else False):
@@ -64,6 +66,8 @@ class InteractionManager(QObject):
         a = self.app
         if a.anim.play("happy", ACTION):
             a.cat.emit("heart", 7)
+        if a.extras.friend:
+            a.extras.friend.cheer()
 
     def click(self):
         """Immediate blink; affection follows once we know it was not a double click."""
@@ -154,12 +158,17 @@ class Brain(QObject):
         ideas = {"look": 30, "groom": 14, "stretch": 12, "yawn": 6}
         if not reduced:
             ideas.update(walk=28, happy=6, nap=6)
+            for trick, level in TRICKS.items():
+                if self.app.extras.friendship.level >= level:
+                    ideas[trick] = 7
         return random.choices(list(ideas), list(ideas.values()))[0]
 
     def do(self, idea) -> bool:
         a = self.app
         if idea == "look":
             return a.anim.play(random.choice(["look_left", "look_right", "look_up"]), AMBIENT)
+        if idea in TRICKS:
+            return a.anim.play(idea, AMBIENT)
         if idea == "groom":
             return a.anim.play("grooming", AMBIENT)
         if idea == "stretch":
@@ -191,7 +200,7 @@ class Brain(QObject):
         return a.anim.play(state, AMBIENT)
 
     # -- walking ----------------------------------------------------------
-    def walk(self, target_x=None) -> bool:
+    def walk(self, target_x=None, priority=AMBIENT, pace=1.0) -> bool:
         a = self.app
         size, feet, home = a.cat.size_px, a.cat.feet, a.home
         if target_x is None:
@@ -208,9 +217,9 @@ class Brain(QObject):
             if not options:
                 return a.anim.play("look_up", AMBIENT)
             target_x = random.choice(options)
-        if not a.anim.play("walking", AMBIENT, flip=target_x < feet.x()):
+        if not a.anim.play("walking", priority, flip=target_x < feet.x(), rate=pace):
             return False
-        self.walk_target = target_x
+        self.walk_target, self._pace = target_x, pace
         self._x, self._last = float(feet.x()), a.anim.clock()
         self._step.start()
         return True
@@ -221,7 +230,7 @@ class Brain(QObject):
             return self._end_walk()
         now = a.anim.clock()
         dt, self._last = min(.1, now - self._last), now
-        speed = a.cat.size_px * .21  # matches the paws, so they do not slide
+        speed = a.cat.size_px * .21 * self._pace  # matches the paws, so they do not slide
         d = self.walk_target - self._x
         if abs(d) <= speed * dt:
             a.cat.move_feet(QPoint(int(self.walk_target), a.cat.feet.y()))

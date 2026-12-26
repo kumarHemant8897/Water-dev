@@ -12,7 +12,8 @@ from ctypes import wintypes
 from pathlib import Path
 
 APP_NAME = "Mimi"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
+RELEASES_URL = "https://github.com/kumarHemant8897/Water-dev/releases"
 log = logging.getLogger("mimi")
 
 _k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -51,6 +52,28 @@ def monotonic() -> float:
 
 def wall() -> float:
     return time.time()
+
+
+class _LastInput(ctypes.Structure):
+    _fields_ = [("size", wintypes.UINT), ("time", wintypes.DWORD)]
+
+
+def idle_seconds() -> float:
+    """How long the keyboard and mouse have been untouched."""
+    info = _LastInput(ctypes.sizeof(_LastInput), 0)
+    if not _u32.GetLastInputInfo(ctypes.byref(info)):
+        return 0.0
+    return ((_k32.GetTickCount64() - info.time) & 0xFFFFFFFF) / 1000.0
+
+
+def fullscreen_app_running() -> bool:
+    state = ctypes.c_int()
+    try:
+        if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0:
+            return state.value in (2, 3, 4)  # busy, full-screen game, presentation
+    except OSError:
+        pass
+    return False
 
 
 def setup_logging():

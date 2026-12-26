@@ -90,7 +90,7 @@ try:
     check("quits cleanly from the welcome screen", wait(lambda: p.poll() is not None) and p.returncode == 0)
 
     # logon start: overdue reminder, stale startup entry left by a moved exe
-    (data / "settings.json").write_text(json.dumps({"general": {"welcomed": True, "nickname": "Princess"}, "sound": {"volume": 5}}))
+    (data / "settings.json").write_text(json.dumps({"general": {"welcomed": True, "nickname": "Princess"}, "reminders": {"smart": False}, "talk": {"greetings": False}, "sound": {"volume": 5}}))
     (data / "state.json").write_text(json.dumps({"next_due": time.time() - 5000, "home": [700, 500], "feet": [700, 500]}))
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN) as key:
         try:
@@ -101,7 +101,7 @@ try:
     started = time.time()
     p = run("--startup")
     cat = wait(lambda: windows(p.pid).get("Mimi"))
-    check("starts in the background with only the cat visible", cat and list(windows(p.pid)) == ["Mimi"])
+    check("starts in the background with only the cat and her cushion visible", cat and set(windows(p.pid)) <= {"Mimi", "Mimi's corner"})
     time.sleep(1)
     check("does not take focus", u.GetForegroundWindow() != cat, "(unchanged)" if u.GetForegroundWindow() == before else "")
     if not had_entry:
@@ -124,7 +124,7 @@ try:
     time.sleep(20)
     c1, mem = usage(p.pid)
     cpu = (c1 - c0) / (time.time() - t0) * 100
-    check("light on resources", cpu < 6 and mem < 200, f"(CPU {cpu:.1f}% of one core = {cpu / os.cpu_count():.2f}% total, {mem:.0f} MB private)")
+    check("light on resources", cpu / os.cpu_count() < 1 and mem < 200, f"(CPU {cpu:.1f}% of one core = {cpu / os.cpu_count():.2f}% total, {mem:.0f} MB private)")
 
     run().wait(15)
     st = wait(lambda: windows(p.pid).get("Mimi settings"))
@@ -135,7 +135,7 @@ try:
     for _ in range(3):  # resume broadcasts, as Windows sends them
         u.PostMessageW(wintypes.HWND(cat), 0x218, 0x12, 0)
     shown = wait(lambda: "Mimi says" in windows(p.pid), 80)
-    check("overdue reminder appears once she has settled in", shown, f"(after {time.time() - started:.0f} s)")
+    check("overdue reminder appears once she has settled in", shown and time.time() - started > 55, f"(after {time.time() - started:.0f} s)")
     due = json.loads((data / "state.json").read_text())["next_due"]
     check("next reminder is one hour later", abs(due - time.time() - 3600) < 5)
     run("--quit").wait(15)

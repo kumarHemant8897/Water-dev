@@ -11,6 +11,7 @@ import random
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from core.companionship import HINGLISH
 from utils import system_utils
 
 GRACE_START = 60.0  # overdue at launch: let the desktop settle first
@@ -43,19 +44,26 @@ def in_quiet_hours(settings, now: dt.datetime) -> bool:
     return start <= t < end if start < end else (t >= start or t < end)
 
 
+INTERVAL_HINDI = {30: "Aadha ghanta", 45: "Paun ghanta", 60: "Ek ghanta", 90: "Dedh ghanta"}
+
+
 def fill(text, settings) -> str:
     nick = settings.get("general.nickname") or "human"
     for k, v in {"{nicknameee}": nick + nick[-1] * 3, "{nickname}": nick, "{cat}": settings.get("general.cat_name"),
-                 "{interval}": INTERVAL_WORDS[settings.get("reminders.interval")]}.items():
+                 "{interval}": INTERVAL_WORDS[settings.get("reminders.interval")],
+                 "{interval_hi}": INTERVAL_HINDI[settings.get("reminders.interval")]}.items():
         text = text.replace(k, v)
     return text
 
 
 def pick_message(settings, last=None, rnd=random) -> str:
     """Returns a template (not yet filled in), avoiding an immediate repeat."""
-    pool = settings.get("reminders.messages") or DEFAULT_MESSAGES
+    lang = settings.get("reminders.language")
+    own = settings.get("reminders.messages") or DEFAULT_MESSAGES
+    pool = HINGLISH if lang == "hinglish" else own + HINGLISH if lang == "both" else own
     if not (settings.get("reminders.personalized") and settings.get("general.nickname")):
-        pool = [m for m in pool if "{nickname" not in m] or [m for m in DEFAULT_MESSAGES if "{nickname" not in m]
+        pool = [m for m in pool if "{nickname" not in m] or \
+            [m for m in DEFAULT_MESSAGES if "{nickname" not in m]
     return rnd.choice([m for m in pool if m != last] or pool)
 
 
@@ -193,8 +201,18 @@ class ReminderManager(QObject):
     def acknowledge(self):
         """'I drank water!'"""
         self.showing = False
-        self.store.update(day=self._today(), count=self.count_today() + 1)
+        n = self.count_today() + 1
+        past = {k: v for k, v in sorted(self.store.get("history", {}, dict).items()) if k != self._today()}
+        self.store.update(day=self._today(), count=n, history={**dict(list(past.items())[-29:]), self._today(): n})
         self.restart_countdown()
+
+    def snooze(self, minutes=10):
+        """'In 10 min': one more nudge soon, then back to the normal rhythm."""
+        self.showing = False
+        self._due = self.mono() + min(minutes * 60.0, self.interval)
+        self._persist()
+        self._arm()
+        self.status_changed.emit()
 
     def dismiss(self):
         """Ignored: the next reminder is already scheduled."""
@@ -207,6 +225,16 @@ class ReminderManager(QObject):
 
     def count_today(self) -> int:
         return self.store.get("count", 0, int) if self.store.get("day") == self._today() else 0
+
+    def week(self) -> list[tuple[str, int]]:
+        """The last seven days, oldest first: (weekday initial, check-ins)."""
+        today, h = dt.date.fromtimestamp(self.wall()), self.store.get("history", {}, dict)
+        out = []
+        for i in range(6, -1, -1):
+            d = today - dt.timedelta(i)
+            n = h.get(d.isoformat(), 0)
+            out.append((d.strftime("%a")[0], n if isinstance(n, int) else 0))
+        return out[:-1] + [(out[-1][0], self.count_today())]
 
     def seconds_left(self) -> float:
         return max(0.0, self._due - self.mono())

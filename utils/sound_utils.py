@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import array
+import ctypes
 import wave
 import winsound
 
@@ -70,3 +71,67 @@ class SoundPlayer:
             w.writeframes(pcm.tobytes())
         tmp.replace(out)
         return out
+
+
+# -- voice notes through the Windows media control interface -----------------
+def _mci(command) -> str:
+    buf = ctypes.create_unicode_buffer(255)
+    err = ctypes.windll.winmm.mciSendStringW(command, buf, 254, None)
+    if err:
+        ctypes.windll.winmm.mciGetErrorStringW(err, buf, 254)
+        raise OSError(buf.value)
+    return buf.value
+
+
+def play_file(path) -> bool:
+    """Plays a .wav or .mp3 in the background."""
+    stop_file()
+    try:
+        kind = "waveaudio" if str(path).lower().endswith(".wav") else "mpegvideo"
+        _mci(f'open "{path}" type {kind} alias mimivoice')
+        _mci("play mimivoice")
+        return True
+    except OSError:
+        log.exception("Could not play the voice note")
+        stop_file()
+        return False
+
+
+def stop_file():
+    try:
+        _mci("close mimivoice")
+    except OSError:
+        pass
+
+
+class VoiceRecorder:
+    """Records a short 16-bit mono .wav from the default microphone."""
+
+    def __init__(self):
+        self.recording = False
+
+    def start(self):
+        """Raises OSError when there is no usable microphone."""
+        self.cancel()
+        _mci("open new type waveaudio alias mimirec")
+        try:
+            _mci("set mimirec time format ms bitspersample 16 channels 1 samplespersec 22050 bytespersec 44100 alignment 2")
+            _mci("record mimirec")
+        except OSError:
+            self.cancel()
+            raise
+        self.recording = True
+
+    def stop(self, path):
+        try:
+            _mci("stop mimirec")
+            _mci(f'save mimirec "{path}"')
+        finally:
+            self.cancel()
+
+    def cancel(self):
+        self.recording = False
+        try:
+            _mci("close mimirec")
+        except OSError:
+            pass

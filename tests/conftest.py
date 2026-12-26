@@ -75,6 +75,9 @@ def startup():
 def make_app(qapp, startup, monkeypatch):
     import core.app_controller as ac
     monkeypatch.setattr(ac, "fullscreen_app_running", lambda: False)
+    monkeypatch.setattr(ac, "idle_seconds", lambda: 0)
+    from utils import system_utils
+    monkeypatch.setattr(system_utils, "idle_seconds", lambda: 0)
     made = []
 
     def make(welcomed=True, volume=0, **kw):
