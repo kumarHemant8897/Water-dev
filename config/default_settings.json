@@ -1,0 +1,42 @@
+{
+  "general": {
+    "cat_name": "Mimi",
+    "nickname": "",
+    "cat_enabled": true,
+    "cat_size": 190,
+    "opacity": 100,
+    "always_on_top": true,
+    "remember_position": true,
+    "show_panel_stats": true,
+    "welcomed": false
+  },
+  "reminders": {
+    "enabled": true,
+    "interval": 60,
+    "personalized": true,
+    "messages": [],
+    "during_sleep_mode": true
+  },
+  "animations": {
+    "random_movement": true,
+    "frequency": 2,
+    "sleep_mode": false,
+    "reduced": false,
+    "follow_cursor": true
+  },
+  "sound": {
+    "enabled": true,
+    "reminder_sound": true,
+    "volume": 45
+  },
+  "quiet_hours": {
+    "enabled": false,
+    "start": "22:00",
+    "end": "08:00"
+  },
+  "system": {
+    "start_with_windows": true,
+    "run_in_background": true,
+    "tray_icon": true
+  }
+}

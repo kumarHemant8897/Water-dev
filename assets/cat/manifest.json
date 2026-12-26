@@ -1,0 +1,97 @@
+{
+ "idle": {
+  "fps": 15,
+  "frames": 60,
+  "loop": true
+ },
+ "look_left": {
+  "fps": 15,
+  "frames": 30,
+  "loop": false
+ },
+ "look_right": {
+  "fps": 15,
+  "frames": 30,
+  "loop": false
+ },
+ "look_up": {
+  "fps": 15,
+  "frames": 30,
+  "loop": false
+ },
+ "sleeping": {
+  "fps": 12,
+  "frames": 48,
+  "loop": true
+ },
+ "sleeping_loaf": {
+  "fps": 12,
+  "frames": 48,
+  "loop": true
+ },
+ "yawning": {
+  "fps": 20,
+  "frames": 40,
+  "loop": false
+ },
+ "walking": {
+  "fps": 24,
+  "frames": 24,
+  "loop": true
+ },
+ "stretching": {
+  "fps": 24,
+  "frames": 64,
+  "loop": false
+ },
+ "happy": {
+  "fps": 24,
+  "frames": 40,
+  "loop": false
+ },
+ "drinking": {
+  "fps": 24,
+  "frames": 92,
+  "loop": false
+ },
+ "attention": {
+  "fps": 24,
+  "frames": 36,
+  "loop": true
+ },
+ "love": {
+  "fps": 24,
+  "frames": 52,
+  "loop": false
+ },
+ "petting": {
+  "fps": 20,
+  "frames": 48,
+  "loop": false
+ },
+ "eating": {
+  "fps": 20,
+  "frames": 56,
+  "loop": false
+ },
+ "playing": {
+  "fps": 24,
+  "frames": 64,
+  "loop": false
+ },
+ "dragged": {
+  "fps": 15,
+  "frames": 30,
+  "loop": true
+ },
+ "react": {
+  "fps": 24,
+  "frames": 26,
+  "loop": false
+ },
+ "grooming": {
+  "fps": 20,
+  "frames": 56,
+  "loop": false
+ }
+}
